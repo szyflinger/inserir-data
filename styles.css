@@ -33,3 +33,6 @@
 
 /* Atalho para a nota diária que acompanha o campo nas propriedades. */
 .insdt-picker > .clickable-icon { display: none; }
+
+/* No iPhone o seletor do sistema abre sozinho; o campo só serve de âncora. */
+.insdt-picker.is-hidden { opacity: 0; }

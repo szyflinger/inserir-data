@@ -124,7 +124,7 @@ module.exports = class InserirData extends Plugin {
       field?.popover?.close?.("dismiss");
       box.remove();
       const date = value ? moment(value, "YYYY-MM-DD") : null;
-      editor?.focus();
+      // Insere antes de devolver o foco: no iPhone o teclado demora a voltar.
       if (date?.isValid()) onPick(date);
       else onCancel?.();
       editor?.focus();
@@ -151,14 +151,29 @@ module.exports = class InserirData extends Plugin {
       field.focus();
       field.openCalendar({ focusCalendar: true });
     } else {
-      // Celular: seletor do sistema. O iOS já marca hoje ao abrir, então lá a data só vale ao fechar.
+      // Celular: seletor do sistema. Tocar em um dia já insere; fechar o seletor também confirma.
+      const { inputEl } = field;
+      const today = moment().format("YYYY-MM-DD");
+      const openedAt = Date.now();
+      let previous = "";
+      inputEl.addEventListener("input", () => {
+        const { value } = inputEl;
+        const before = previous;
+        previous = value;
+        if (!value) return;
+        if (Platform.isIosApp) {
+          // O iOS marca hoje sozinho ao abrir: isso não é escolha.
+          if (!before && value === today && Date.now() - openedAt < 800) return;
+          // Mesmo dia em outro mês ou ano: ainda está girando a roda de mês e ano.
+          if (value.slice(8) === (before || today).slice(8)) return;
+        }
+        finish(value);
+      });
+      if (Platform.isIosApp) box.addClass("is-hidden");
       field.focus();
       if (!Platform.isIosApp) {
-        field.inputEl.addEventListener("input", () => {
-          if (field.inputEl.value) finish(field.inputEl.value);
-        });
         try {
-          field.inputEl.showPicker();
+          inputEl.showPicker();
         } catch (e) {
           // Sem suporte: o campo continua visível para tocar.
         }
