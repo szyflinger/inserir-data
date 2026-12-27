@@ -2,7 +2,7 @@
 
 Plugin do Obsidian para inserir datas enquanto você digita.
 
-- `@` mostra **Today**, **Yesterday**, **Tomorrow** e **Other date…** (abre o seletor de data do Obsidian, o mesmo das propriedades) e insere a data.
+- `@` mostra **Hoje**, **Ontem**, **Amanhã** e **Outra data…** (abre o seletor de data do Obsidian, o mesmo das propriedades) e insere a data.
 - `&` mostra as mesmas opções e acrescenta uma linha com `***` abaixo da data:
 
   ```
@@ -10,7 +10,7 @@ Plugin do Obsidian para inserir datas enquanto você digita.
   ***
   ```
 
-Também dá para digitar a data: `@25/12` ou `&3/1/2027`. Em português funcionam `@hoje`, `@ontem`, `@amanhã` e `@outra`.
+Também dá para digitar a data: `@25/12` ou `&3/1/2027`. Em inglês também funcionam `@today`, `@yesterday`, `@tomorrow` e `@other`. Os nomes podem ser trocados para inglês nos ajustes.
 
 O gatilho é ignorado no meio de palavras (`nome@email.com`, `P&D`). O `&` também é ignorado em blocos de código e, dentro de tabelas, insere só a data.
 

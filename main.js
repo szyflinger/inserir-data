@@ -7,7 +7,7 @@ const DEFAULTS = {
   suffix: "***",
   blankLine: false,
   lineAbove: false,
-  language: "en",
+  language: "pt",
   logHeading: "# Log",
 };
 
@@ -437,10 +437,10 @@ module.exports = class InserirData extends Plugin {
   }
 
   suggestions(query) {
-    const labels = LABELS[this.settings.language] ?? LABELS.en;
+    const labels = LABELS[this.settings.language] ?? LABELS.pt;
     const q = plain(query);
     const matches = (names) => OPTIONS.filter(({ key }) => plain(names[key]).startsWith(q));
-    // O idioma escolhido tem prioridade: "@o" é "Other", não "Ontem".
+    // O idioma escolhido tem prioridade: em inglês, "@o" é "Other", não "Ontem".
     const found = [labels, LABELS.en, LABELS.pt].map(matches).find((l) => l.length) ?? [];
     const options = found.map(({ key, offset }) => ({
       label: labels[key],
@@ -450,7 +450,7 @@ module.exports = class InserirData extends Plugin {
 
     const typed = parseTyped(query);
     if (typed) {
-      const locale = LOCALE[this.settings.language] ?? LOCALE.en;
+      const locale = LOCALE[this.settings.language] ?? LOCALE.pt;
       return [{ label: typed.toDate().toLocaleDateString(locale, { weekday: "long" }), date: typed }];
     }
     return this.naturalDates(query);
@@ -587,7 +587,7 @@ class Ajustes extends PluginSettingTab {
     );
 
     add("Idioma das opções", "Digitar em inglês ou português funciona nos dois casos.").addDropdown((d) =>
-      d.addOptions({ en: "English", pt: "Português" }).setValue(settings.language).onChange(save("language"))
+      d.addOptions({ pt: "Português", en: "English" }).setValue(settings.language).onChange(save("language"))
     );
   }
 }

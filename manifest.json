@@ -1,9 +1,9 @@
 {
   "id": "inserir-data",
   "name": "Inserir data",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "minAppVersion": "1.5.0",
-  "description": "Insere datas ao digitar @ (Today, Yesterday, Tomorrow ou outra data) e, com &, acrescenta uma linha com *** abaixo da data.",
+  "description": "Insere datas ao digitar @ (Hoje, Ontem, Amanhã ou outra data) e, com &, acrescenta uma linha com *** abaixo da data.",
   "author": "Alan",
   "isDesktopOnly": false
 }
