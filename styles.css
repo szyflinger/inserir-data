@@ -1,0 +1,35 @@
+.insdt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-6);
+}
+
+.insdt-date {
+  display: inline-flex;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-variant-numeric: tabular-nums;
+}
+
+.insdt-picker {
+  position: fixed;
+  z-index: var(--layer-popover);
+  display: flex;
+  align-items: center;
+  width: auto;
+  min-height: 32px;
+  padding: 0 var(--size-4-2);
+  border: 1px solid var(--background-modifier-border-hover);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-s);
+}
+
+.insdt-picker,
+.insdt-picker:hover,
+.insdt-picker:focus-within { background: var(--background-primary); }
+
+.is-mobile .insdt-picker { min-height: 44px; }
+
+/* Atalho para a nota diária que acompanha o campo nas propriedades. */
+.insdt-picker > .clickable-icon { display: none; }

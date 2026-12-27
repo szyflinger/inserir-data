@@ -1,0 +1,325 @@
+const { Plugin, PluginSettingTab, Setting, EditorSuggest, Platform, moment, setIcon } = require("obsidian");
+
+const DEFAULTS = {
+  atEnabled: true,
+  ampEnabled: true,
+  format: "DD/MM/YYYY",
+  suffix: "***",
+  blankLine: false,
+  language: "en",
+};
+
+const LABELS = {
+  en: { today: "Today", yesterday: "Yesterday", tomorrow: "Tomorrow", other: "Other date…" },
+  pt: { today: "Hoje", yesterday: "Ontem", tomorrow: "Amanhã", other: "Outra data…" },
+};
+const LOCALE = { en: "en-US", pt: "pt-BR" };
+const OPTIONS = [
+  { key: "today", offset: 0 },
+  { key: "yesterday", offset: -1 },
+  { key: "tomorrow", offset: 1 },
+  { key: "other" },
+];
+
+// Início da linha ou um caractere que não faça parte de palavra: evita e-mails, "P&D" e "&&".
+const TRIGGER = /(?:^|[^`@&A-Za-z0-9À-ÿ_])([@&])([^@&]{0,40})$/;
+
+const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** "25/12", "25-12-26" ou "25/12/2026" (dia/mês/ano). */
+function parseTyped(query) {
+  const m = query.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{4}|\d{2}))?$/);
+  if (!m) return null;
+  const year = !m[3] ? moment().year() : m[3].length === 2 ? 2000 + +m[3] : +m[3];
+  const date = moment([year, +m[2] - 1, +m[1]]);
+  return date.isValid() ? date : null;
+}
+
+module.exports = class InserirData extends Plugin {
+  async onload() {
+    this.settings = Object.assign({}, DEFAULTS, await this.loadData());
+
+    const suggest = new DateSuggest(this);
+    this.registerEditorSuggest(suggest);
+    // O Obsidian usa a primeira sugestão que responder: passa à frente do Natural Language Dates.
+    const list = this.app.workspace.editorSuggest?.suggests;
+    if (Array.isArray(list) && list.includes(suggest)) {
+      list.splice(list.indexOf(suggest), 1);
+      list.unshift(suggest);
+    }
+
+    const calendar = (trigger) => (editor) => {
+      const start = editor.getCursor("from");
+      const end = editor.getCursor("to");
+      this.pickDate(editor, end, (date) => this.insert(editor, date, trigger, start, end));
+    };
+    this.addCommand({
+      id: "calendario",
+      name: "Inserir data pelo calendário",
+      icon: "calendar",
+      editorCallback: calendar("@"),
+    });
+    this.addCommand({
+      id: "calendario-linha",
+      name: "Inserir data com *** pelo calendário",
+      icon: "calendar-plus",
+      editorCallback: calendar("&"),
+    });
+
+    this.addSettingTab(new Ajustes(this.app, this));
+  }
+
+  format(date, format) {
+    return date.format(format || this.settings.format.trim() || DEFAULTS.format);
+  }
+
+  /** Troca o trecho start–end pela data e, com "&", acrescenta a linha com ***. */
+  insert(editor, date, trigger, start, end, format) {
+    let text = this.format(date, format);
+    const suffix = this.settings.suffix.trim();
+    if (trigger === "&" && suffix && !editor.inTableCell) {
+      const line = editor.getLine(start.line);
+      // Dentro de citações e callouts as linhas novas continuam no bloco.
+      const quote = line.slice(0, start.ch).match(/^\s*(?:>\s?)*/)[0];
+      const br = "\n" + (quote.includes(">") ? quote : "");
+      text += (this.settings.blankLine ? br : "") + br + suffix;
+      // Texto que já estava depois do cursor desce, para não estragar o ***.
+      if (editor.getLine(end.line).slice(end.ch).trim()) text += br;
+    }
+    editor.replaceRange(text, start, end);
+    const lines = text.split("\n");
+    const last = lines[lines.length - 1].length;
+    editor.setCursor({
+      line: start.line + lines.length - 1,
+      ch: lines.length > 1 ? last : start.ch + last,
+    });
+  }
+
+  /** Para outros plugins (QuickAdd, Templater): abre o seletor e devolve a data formatada, ou null sem escolha. */
+  escolherData({ format } = {}) {
+    const editor = this.app.workspace.activeEditor?.editor ?? null;
+    return new Promise((resolve) => {
+      this.pickDate(editor, editor?.getCursor(), (date) => resolve(this.format(date, format)), () => resolve(null));
+    });
+  }
+
+  /** Abre junto ao cursor o campo de data das propriedades do Obsidian. */
+  pickDate(editor, pos, onPick, onCancel) {
+    this.closePicker?.();
+    const doc = editor?.cm?.dom?.ownerDocument ?? activeDocument;
+    const box = doc.body.createDiv("insdt-picker metadata-property-value");
+    const win = doc.defaultView;
+    // Cursor fora da tela (nota rolada): usa o centro da janela.
+    let at = editor?.cm?.coordsAtPos?.(editor.posToOffset(pos));
+    if (!at || at.top < 0 || at.bottom > win.innerHeight) at = { left: win.innerWidth / 2 - 90, bottom: win.innerHeight / 4 };
+    box.style.left = `${Math.max(8, Math.min(at.left, win.innerWidth - 190))}px`;
+    box.style.top = `${Math.max(8, Math.min(at.bottom + 4, win.innerHeight - 60))}px`;
+
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      this.closePicker = null;
+      doc.removeEventListener("keydown", onEscape, true);
+      field?.popover?.close?.("dismiss");
+      box.remove();
+      const date = value ? moment(value, "YYYY-MM-DD") : null;
+      editor?.focus();
+      if (date?.isValid()) onPick(date);
+      else onCancel?.();
+      editor?.focus();
+    };
+    const onEscape = (evt) => {
+      if (evt.key !== "Escape") return;
+      evt.preventDefault();
+      evt.stopPropagation();
+      finish("");
+    };
+    doc.addEventListener("keydown", onEscape, true);
+    this.closePicker = () => finish("");
+
+    const field = this.nativeField(box, () => finish(field.getValue()));
+    if (field.openCalendar) {
+      // Computador: calendário do Obsidian. Clicar em um dia já insere; digitando no campo, Enter.
+      field.onChange((value) => {
+        if (value && !box.contains(doc.activeElement)) finish(value);
+      });
+      // Esc ou "Limpar" no calendário cancela, em vez de voltar o foco para o campo.
+      const onPopoverClose = field.handlePopoverClose;
+      if (onPopoverClose)
+        field.handlePopoverClose = (reason) => (reason === "dismiss" ? onPopoverClose.call(field, reason) : finish(""));
+      field.focus();
+      field.openCalendar({ focusCalendar: true });
+    } else {
+      // Celular: seletor do sistema. O iOS já marca hoje ao abrir, então lá a data só vale ao fechar.
+      field.focus();
+      if (!Platform.isIosApp) {
+        field.inputEl.addEventListener("input", () => {
+          if (field.inputEl.value) finish(field.inputEl.value);
+        });
+        try {
+          field.inputEl.showPicker();
+        } catch (e) {
+          // Sem suporte: o campo continua visível para tocar.
+        }
+      }
+    }
+  }
+
+  nativeField(box, onDone) {
+    const render = this.app.metadataTypeManager?.registeredTypeWidgets?.date?.render;
+    try {
+      const field = render(box, null, { app: this.app, key: "", sourcePath: "", onChange() {}, blur: onDone }).dateInput;
+      if (field.openCalendar || field.inputEl) return field.onBlur(onDone);
+    } catch (e) {
+      // Componente interno indisponível nesta versão: usa o campo de data simples.
+    }
+    box.empty();
+    const inputEl = box.createEl("input", { type: "date", cls: "metadata-input" });
+    inputEl.addEventListener("blur", onDone);
+    inputEl.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") onDone();
+    });
+    return { inputEl, getValue: () => inputEl.value, focus: () => inputEl.focus() };
+  }
+
+  onunload() {
+    this.closePicker?.();
+  }
+
+  /** Expressões do Natural Language Dates ("next monday"), se ele estiver ativo. */
+  naturalDates(query) {
+    const nl = this.app.plugins?.plugins?.["nldates-obsidian"];
+    if (!nl || !query || /^\s/.test(query)) return [];
+    try {
+      const source = this.app.workspace.editorSuggest?.suggests?.find(
+        (s) => s.plugin === nl && typeof s.getDateSuggestions === "function"
+      );
+      const labels = source?.getDateSuggestions({ query }).map((s) => s.label) ?? [];
+      return (labels.length ? labels : [query])
+        .map((label) => ({
+          label,
+          date: (label.startsWith("time:") ? nl.parseTime(label.slice(5)) : nl.parseDate(label)).moment,
+          format: label.startsWith("time:") ? nl.settings.timeFormat : undefined,
+        }))
+        .filter((s) => s.date?.isValid());
+    } catch (e) {
+      return [];
+    }
+  }
+
+  suggestions(query) {
+    const labels = LABELS[this.settings.language] ?? LABELS.en;
+    const q = plain(query);
+    const matches = (names) => OPTIONS.filter(({ key }) => plain(names[key]).startsWith(q));
+    // O idioma escolhido tem prioridade: "@o" é "Other", não "Ontem".
+    const found = [labels, LABELS.en, LABELS.pt].map(matches).find((l) => l.length) ?? [];
+    const options = found.map(({ key, offset }) => ({
+      label: labels[key],
+      date: offset === undefined ? null : moment().startOf("day").add(offset, "days"),
+    }));
+    if (options.length) return options;
+
+    const typed = parseTyped(query);
+    if (typed) {
+      const locale = LOCALE[this.settings.language] ?? LOCALE.en;
+      return [{ label: typed.toDate().toLocaleDateString(locale, { weekday: "long" }), date: typed }];
+    }
+    return this.naturalDates(query);
+  }
+};
+
+class DateSuggest extends EditorSuggest {
+  constructor(plugin) {
+    super(plugin.app);
+    this.dates = plugin;
+  }
+
+  onTrigger(cursor, editor) {
+    const { atEnabled, ampEnabled } = this.dates.settings;
+    const match = editor.getLine(cursor.line).slice(0, cursor.ch).match(TRIGGER);
+    if (!match) return null;
+    const [, trigger, query] = match;
+    if (trigger === "@" ? !atEnabled : !ampEnabled) return null;
+    if (trigger === "&" && typeof editor.getCodeBlockLanguage === "function" && editor.getCodeBlockLanguage() !== null)
+      return null;
+    // Sem opções, devolve null para que outro plugin possa responder ao mesmo gatilho.
+    if (!this.dates.suggestions(query).length) return null;
+    return {
+      start: { line: cursor.line, ch: cursor.ch - query.length - 1 },
+      end: cursor,
+      query: trigger + query,
+    };
+  }
+
+  getSuggestions({ query }) {
+    return this.dates.suggestions(query.slice(1));
+  }
+
+  renderSuggestion({ label, date, format }, el) {
+    el.addClass("insdt-item");
+    el.createSpan({ text: label });
+    if (date) el.createSpan({ cls: "insdt-date", text: this.dates.format(date, format) });
+    else setIcon(el.createSpan({ cls: "insdt-date" }), "calendar");
+  }
+
+  selectSuggestion({ date, format }) {
+    const { context } = this;
+    this.close();
+    if (!context) return;
+    const { editor, start, end, query } = context;
+    const insert = (d) => {
+      // A nota pode ter mudado com o calendário aberto: só troca se o gatilho ainda estiver lá.
+      const intact = editor.getRange(start, end) === query;
+      const at = editor.getCursor();
+      this.dates.insert(editor, d, query[0], intact ? start : at, intact ? end : at, format);
+    };
+    if (date) insert(date);
+    else this.dates.pickDate(editor, start, insert);
+  }
+}
+
+class Ajustes extends PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    this.plugin = plugin;
+  }
+
+  display() {
+    const { containerEl, plugin } = this;
+    const { settings } = plugin;
+    containerEl.empty();
+    const add = (name, desc) => new Setting(containerEl).setName(name).setDesc(desc);
+    const save = (key, map = (v) => v) => async (value) => {
+      settings[key] = map(value);
+      await plugin.saveData(settings);
+    };
+
+    add("Inserir data com @", "Mostra as opções de data ao digitar @.").addToggle((t) =>
+      t.setValue(settings.atEnabled).onChange(save("atEnabled"))
+    );
+    add("Inserir data e linha com &", "Igual ao @, com o texto abaixo acrescentado depois da data.").addToggle((t) =>
+      t.setValue(settings.ampEnabled).onChange(save("ampEnabled"))
+    );
+    add("Texto acrescentado pelo &", "Vai na linha seguinte à data.").addText((t) =>
+      t.setPlaceholder(DEFAULTS.suffix).setValue(settings.suffix).onChange(save("suffix"))
+    );
+    add("Linha em branco antes do texto", "Deixa uma linha vazia entre a data e o texto acrescentado pelo &.").addToggle((t) =>
+      t.setValue(settings.blankLine).onChange(save("blankLine"))
+    );
+
+    const format = add("Formato da data", "");
+    const preview = () => format.setDesc(`Exemplo: ${plugin.format(moment())}`);
+    preview();
+    format.addText((t) =>
+      t.setPlaceholder(DEFAULTS.format).setValue(settings.format).onChange(async (v) => {
+        await save("format")(v);
+        preview();
+      })
+    );
+
+    add("Idioma das opções", "Digitar em inglês ou português funciona nos dois casos.").addDropdown((d) =>
+      d.addOptions({ en: "English", pt: "Português" }).setValue(settings.language).onChange(save("language"))
+    );
+  }
+}
