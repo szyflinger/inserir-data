@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting, EditorSuggest, Platform, moment, setIcon } = require("obsidian");
+const { Plugin, PluginSettingTab, Setting, EditorSuggest, Menu, Platform, moment, setIcon } = require("obsidian");
 
 const DEFAULTS = {
   atEnabled: true,
@@ -7,6 +7,7 @@ const DEFAULTS = {
   suffix: "***",
   blankLine: false,
   language: "en",
+  logHeading: "# Log",
 };
 
 const LABELS = {
@@ -24,6 +25,12 @@ const OPTIONS = [
 // Início da linha ou um caractere que não faça parte de palavra: evita e-mails, "P&D" e "&&".
 const TRIGGER = /(?:^|[^`@&A-Za-z0-9À-ÿ_])([@&])([^@&]{0,40})$/;
 
+const LOG = "log";
+const HOLD_MENU = [
+  { id: "lista", title: "Inserir data", icon: "calendar" },
+  { id: "lista-linha", title: "Inserir data ***", icon: "calendar-plus" },
+];
+
 const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** "25/12", "25-12-26" ou "25/12/2026" (dia/mês/ano). */
@@ -35,11 +42,65 @@ function parseTyped(query) {
   return date.isValid() ? date : null;
 }
 
+/** Títulos da nota, fora das propriedades e de blocos de código: [{ line, level, text }]. */
+function findHeadings(lines) {
+  const headings = [];
+  let i = 0;
+  if (lines[0]?.trimEnd() === "---") {
+    const end = lines.findIndex((l, n) => n > 0 && l.trimEnd() === "---");
+    if (end > 0) i = end + 1;
+  }
+  let fence = null;
+  let paragraph = -1;
+  for (; i < lines.length; i++) {
+    const line = lines[i];
+    const mark = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = null;
+      continue;
+    }
+    if (mark && !(mark[1][0] === "`" && mark[2].includes("`"))) {
+      fence = mark[1];
+      paragraph = -1;
+      continue;
+    }
+    const atx = line.match(/^ {0,3}(#{1,6})(?:\s+(.*?))?\s*$/);
+    const underline = paragraph >= 0 && line.match(/^ {0,3}(=+|-+)\s*$/);
+    if (atx) headings.push({ line: i, level: atx[1].length, text: atx[2] ?? "" });
+    else if (underline) headings.push({ line: paragraph, level: underline[1][0] === "=" ? 1 : 2, text: "" });
+    if (atx || underline || !line.trim() || /^\s*(>|[-*+]\s|\d+[.)]\s|\||([-*_])(\s*\2){2,}\s*$)/.test(line)) paragraph = -1;
+    else if (paragraph < 0) paragraph = i;
+  }
+  return headings;
+}
+
+/**
+ * Onde entra um registro novo no fim da seção, como na Capture do QuickAdd.
+ * Devolve { line, cut, create }: inserir depois da linha "line"; "cut" descarta a linha vazia final da nota.
+ */
+function findLogSpot(lines, heading) {
+  const title = heading.replace(/^\s*#+\s*/, "").trim();
+  const headings = findHeadings(lines);
+  const isLetter = /[\p{L}\p{N}]/u;
+  const found =
+    headings.find((h) => h.text === title) ??
+    headings.find((h) => h.text.startsWith(title) && !isLetter.test(h.text.charAt(title.length)));
+  if (!found) return { create: true };
+
+  const next = headings.find((h) => h.line > found.line && h.level <= found.level);
+  const end = next ? next.line : lines.length;
+  let line = end - 1;
+  while (line > found.line && !lines[line].trim()) line--;
+  // Seção vazia: mantém a linha em branco que já existe abaixo do título.
+  if (line === found.line && line + 1 < end) line++;
+  return { line, cut: line + 2 === lines.length && lines[line + 1] === "" };
+}
+
 module.exports = class InserirData extends Plugin {
   async onload() {
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
 
-    const suggest = new DateSuggest(this);
+    const suggest = (this.suggest = new DateSuggest(this));
     this.registerEditorSuggest(suggest);
     // O Obsidian usa a primeira sugestão que responder: passa à frente do Natural Language Dates.
     const list = this.app.workspace.editorSuggest?.suggests;
@@ -64,6 +125,28 @@ module.exports = class InserirData extends Plugin {
       name: "Inserir data com *** pelo calendário",
       icon: "calendar-plus",
       editorCallback: calendar("&"),
+    });
+
+    // Antes de registrar o comando: é o registro que faz a barra do celular ser remontada.
+    this.prepareToolbar();
+    this.addCommand({
+      id: LOG,
+      name: "Registrar data no Log",
+      icon: "bookmark-minus",
+      editorCallback: (editor) =>
+        this.pickDate(editor, editor.getCursor("to"), (date) => this.insertLog(editor, date)),
+    });
+    this.addCommand({
+      id: "lista",
+      name: "Inserir data (lista do @)",
+      icon: "calendar",
+      editorCallback: (editor) => this.suggest.openAt(editor, "@"),
+    });
+    this.addCommand({
+      id: "lista-linha",
+      name: "Inserir data com *** (lista do &)",
+      icon: "calendar-plus",
+      editorCallback: (editor) => this.suggest.openAt(editor, "&"),
     });
 
     this.addSettingTab(new Ajustes(this.app, this));
@@ -93,6 +176,103 @@ module.exports = class InserirData extends Plugin {
       line: start.line + lines.length - 1,
       ch: lines.length > 1 ? last : start.ch + last,
     });
+  }
+
+  /** Acrescenta data e *** no fim da seção Log e deixa o cursor na linha acima da data. */
+  insertLog(editor, date) {
+    const heading = this.settings.logHeading.trim() || DEFAULTS.logHeading;
+    const suffix = this.settings.suffix.trim();
+    const entry = "\n" + this.format(date) + (suffix ? "\n" + suffix : "");
+    const lines = editor.getValue().split("\n");
+    const spot = findLogSpot(lines, heading);
+    const last = lines.length - 1;
+    const endOf = (line) => ({ line, ch: lines[line].length });
+    let cursor;
+    if (spot.create) {
+      const title = /^\s*#/.test(heading) ? heading : `# ${heading}`;
+      editor.replaceRange((lines[last] ? "\n" : "") + title + "\n\n" + entry, endOf(last));
+      cursor = { line: last + (lines[last] ? 1 : 0) + 2, ch: 0 };
+    } else {
+      editor.replaceRange("\n" + entry, endOf(spot.line), endOf(spot.cut ? last : spot.line));
+      cursor = { line: spot.line + 1, ch: 0 };
+    }
+    editor.setCursor(cursor);
+    editor.scrollIntoView({ from: cursor, to: { line: Math.min(cursor.line + 2, editor.lastLine()), ch: 0 } }, true);
+  }
+
+  /** Botão da barra do celular: toque registra no Log; segurar abre o menu. */
+  prepareToolbar() {
+    const commandId = `${this.manifest.id}:${LOG}`;
+    this.toolbarButtons = new WeakMap();
+
+    // Barra nativa: o botão precisa declarar que tem menu ao segurar, como o de link do próprio
+    // Obsidian. É API interna; se mudar, o toque simples continua.
+    // Usa createBarButton, e não commandButton, para não disputar com o plugin Selecionar linha.
+    const commandName = () => this.app.commands.findCommand(commandId)?.name;
+    const bar = this.app.mobileToolbar;
+    const original = bar?.createBarButton;
+    if (typeof original === "function") {
+      const plugin = this;
+      let active = true;
+      const wrapped = function (title, ...rest) {
+        const button = original.call(this, title, ...rest);
+        try {
+          if (active && button && title === commandName()) {
+            plugin.toolbarButtons.set(button.el, button);
+            button.setMenu({ on: "hold", show: (pos) => plugin.openHoldMenu(button, pos) });
+          }
+        } catch (e) {
+          console.error("Inserir data: menu do botão indisponível", e);
+        }
+        return button;
+      };
+      bar.createBarButton = wrapped;
+      this.register(() => {
+        active = false;
+        if (bar.createBarButton === wrapped) delete bar.createBarButton;
+      });
+    }
+
+    // Barra em HTML: o toque longo chega como "contextmenu".
+    let held = null;
+    this.registerDomEvent(document, "contextmenu", (evt) => {
+      const el = evt.target instanceof Element ? evt.target.closest(".mobile-toolbar-option") : null;
+      if (!el || el.getAttribute("aria-label") !== commandName()) return;
+      evt.preventDefault();
+      held = el;
+      this.openHoldMenu(this.toolbarButtons.get(el), { x: evt.clientX, y: evt.clientY });
+    });
+    // Soltar o dedo depois do toque longo não pode contar como toque simples.
+    this.registerDomEvent(document, "pointerdown", () => (held = null), true);
+    this.registerDomEvent(
+      document,
+      "click",
+      (evt) => {
+        if (!held?.contains(evt.target)) return;
+        held = null;
+        evt.preventDefault();
+        evt.stopPropagation();
+      },
+      true
+    );
+  }
+
+  openHoldMenu(button, pos) {
+    const items = HOLD_MENU.map(({ id, title, icon }) => ({
+      title,
+      icon,
+      onClick: () => this.app.commands.executeCommandById(`${this.manifest.id}:${id}`),
+    }));
+    const bar = this.app.mobileToolbar;
+    if (button && typeof bar?.showToolbarMenu === "function") {
+      bar.showToolbarMenu(button, items, pos);
+      return;
+    }
+    const menu = new Menu();
+    for (const { title, icon, onClick } of items) {
+      menu.addItem((item) => item.setTitle(title).setIcon(icon).onClick(onClick));
+    }
+    menu.showAtPosition(pos);
   }
 
   /** Para outros plugins (QuickAdd, Templater): abre o seletor e devolve a data formatada, ou null sem escolha. */
@@ -248,9 +428,40 @@ class DateSuggest extends EditorSuggest {
   constructor(plugin) {
     super(plugin.app);
     this.dates = plugin;
+    this.manual = null;
+  }
+
+  /** Abre a lista no cursor sem precisar digitar @ ou &; o que for digitado em seguida filtra. */
+  openAt(editor, trigger) {
+    const start = editor.getCursor("to");
+    editor.setCursor(start);
+    editor.focus();
+    const manual = { trigger, start };
+    let tries = 0;
+    // O menu do iPhone pode devolver o foco ao editor com um pequeno atraso.
+    const open = () => {
+      this.manual = manual;
+      this.app.workspace.editorSuggest?.trigger?.(editor, this.app.workspace.getActiveFile(), true);
+      if (this.isOpen) return;
+      this.manual = null;
+      if (++tries < 10) window.setTimeout(open, 60);
+      else this.dates.pickDate(editor, start, (date) => this.dates.insert(editor, date, trigger, start, start));
+    };
+    window.setTimeout(open, 0);
+  }
+
+  close() {
+    super.close();
+    this.manual = null;
   }
 
   onTrigger(cursor, editor) {
+    if (this.manual) {
+      const { trigger, start } = this.manual;
+      const typed = cursor.line === start.line && cursor.ch >= start.ch ? editor.getRange(start, cursor) : null;
+      if (typed !== null && this.dates.suggestions(typed).length) return { start, end: cursor, query: trigger + typed };
+      this.manual = null;
+    }
     const { atEnabled, ampEnabled } = this.dates.settings;
     const match = editor.getLine(cursor.line).slice(0, cursor.ch).match(TRIGGER);
     if (!match) return null;
@@ -279,13 +490,13 @@ class DateSuggest extends EditorSuggest {
   }
 
   selectSuggestion({ date, format }) {
-    const { context } = this;
+    const { context, manual } = this;
     this.close();
     if (!context) return;
     const { editor, start, end, query } = context;
     const insert = (d) => {
       // A nota pode ter mudado com o calendário aberto: só troca se o gatilho ainda estiver lá.
-      const intact = editor.getRange(start, end) === query;
+      const intact = editor.getRange(start, end) === (manual ? query.slice(1) : query);
       const at = editor.getCursor();
       this.dates.insert(editor, d, query[0], intact ? start : at, intact ? end : at, format);
     };
@@ -321,6 +532,10 @@ class Ajustes extends PluginSettingTab {
     );
     add("Linha em branco antes do texto", "Deixa uma linha vazia entre a data e o texto acrescentado pelo &.").addToggle((t) =>
       t.setValue(settings.blankLine).onChange(save("blankLine"))
+    );
+
+    add("Seção do Log", "Título onde o botão registra a data. Se a nota não tiver, é criado no fim.").addText((t) =>
+      t.setPlaceholder(DEFAULTS.logHeading).setValue(settings.logHeading).onChange(save("logHeading"))
     );
 
     const format = add("Formato da data", "");

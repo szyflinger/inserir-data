@@ -14,16 +14,26 @@ Também dá para digitar a data: `@25/12` ou `&3/1/2027`. Em português funciona
 
 O gatilho é ignorado no meio de palavras (`nome@email.com`, `P&D`). O `&` também é ignorado em blocos de código e, dentro de tabelas, insere só a data.
 
+## Botão na barra do celular
+
+Adicione o comando **Inserir data: Registrar data no Log** à barra de ferramentas do editor.
+
+- **Toque:** abre o seletor de data e acrescenta a data e `***` no fim da seção `# Log`, com o cursor na linha acima da data. Se a nota não tiver a seção, ela é criada no fim.
+- **Segurar:** menu com **Inserir data** (a lista do `@`) e **Inserir data \*\*\*** (a lista do `&`), no cursor.
+
 ## Com o Natural Language Dates
 
 Os dois convivem sem mudar nada: este plugin responde primeiro e consulta o Natural Language Dates para o que não conhece. Com ele ativo, expressões como `@next monday`, `@in 3 days` e `@time:now` continuam funcionando, e passam a valer também com `&`.
 
 ## Ajustes
 
-Liga/desliga para `@` e `&`, formato da data, texto acrescentado pelo `&`, linha em branco antes dele e idioma das opções.
+Liga/desliga para `@` e `&`, formato da data, texto acrescentado pelo `&`, linha em branco antes dele, título da seção do Log e idioma das opções.
 
 ## Comandos
 
+- Registrar data no Log
+- Inserir data (lista do @)
+- Inserir data com *** (lista do &)
 - Inserir data pelo calendário
 - Inserir data com *** pelo calendário
 
