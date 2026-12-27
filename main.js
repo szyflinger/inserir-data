@@ -29,6 +29,7 @@ const LOG = "log";
 const HOLD_MENU = [
   { id: "lista", title: "Inserir data", icon: "calendar" },
   { id: "lista-linha", title: "Inserir data ***", icon: "calendar-plus" },
+  { id: "log-escolher", title: "Log (escolher)", icon: "bookmark-minus" },
 ];
 
 const plain = (s) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -131,7 +132,16 @@ module.exports = class InserirData extends Plugin {
     this.prepareToolbar();
     this.addCommand({
       id: LOG,
-      name: "Registrar data no Log",
+      name: "Log",
+      icon: "bookmark-minus",
+      editorCallback: (editor) => {
+        this.insertLog(editor, moment());
+        editor.focus();
+      },
+    });
+    this.addCommand({
+      id: "log-escolher",
+      name: "Log (escolher)",
       icon: "bookmark-minus",
       editorCallback: (editor) =>
         this.pickDate(editor, editor.getCursor("to"), (date) => this.insertLog(editor, date)),
@@ -200,7 +210,7 @@ module.exports = class InserirData extends Plugin {
     editor.scrollIntoView({ from: cursor, to: { line: Math.min(cursor.line + 2, editor.lastLine()), ch: 0 } }, true);
   }
 
-  /** Botão da barra do celular: toque registra no Log; segurar abre o menu. */
+  /** Botão da barra do celular: toque registra hoje no Log; segurar abre o menu. */
   prepareToolbar() {
     const commandId = `${this.manifest.id}:${LOG}`;
     this.toolbarButtons = new WeakMap();
@@ -318,7 +328,16 @@ module.exports = class InserirData extends Plugin {
     doc.addEventListener("keydown", onEscape, true);
     this.closePicker = () => finish("");
 
-    const field = this.nativeField(box, () => finish(field.getValue()));
+    let openedAt = 0;
+    const field = this.nativeField(box, () => {
+      const value = field.getValue();
+      // Vindo do menu do botão, o iPhone pode devolver o foco ao editor logo após abrir: tenta de novo.
+      if (!done && !value && Platform.isIosApp && Date.now() - openedAt < 500) {
+        window.setTimeout(() => !done && field.focus(), 60);
+        return;
+      }
+      finish(value);
+    });
     if (field.openCalendar) {
       // Computador: calendário do Obsidian. Clicar em um dia já insere; digitando no campo, Enter.
       field.onChange((value) => {
@@ -334,7 +353,7 @@ module.exports = class InserirData extends Plugin {
       // Celular: seletor do sistema. Tocar em um dia já insere; fechar o seletor também confirma.
       const { inputEl } = field;
       const today = moment().format("YYYY-MM-DD");
-      const openedAt = Date.now();
+      openedAt = Date.now();
       let previous = "";
       inputEl.addEventListener("input", () => {
         const { value } = inputEl;

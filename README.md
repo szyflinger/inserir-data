@@ -16,10 +16,10 @@ O gatilho é ignorado no meio de palavras (`nome@email.com`, `P&D`). O `&` tamb�
 
 ## Botão na barra do celular
 
-Adicione o comando **Inserir data: Registrar data no Log** à barra de ferramentas do editor.
+Adicione o comando **Inserir data: Log** à barra de ferramentas do editor.
 
-- **Toque:** abre o seletor de data e acrescenta a data e `***` no fim da seção `# Log`, com o cursor na linha acima da data. Se a nota não tiver a seção, ela é criada no fim.
-- **Segurar:** menu com **Inserir data** (a lista do `@`) e **Inserir data \*\*\*** (a lista do `&`), no cursor.
+- **Toque:** acrescenta a data de hoje e `***` no fim da seção `# Log`, com o cursor na linha acima da data. Se a nota não tiver a seção, ela é criada no fim.
+- **Segurar:** menu com **Inserir data** (a lista do `@`, no cursor), **Inserir data \*\*\*** (a lista do `&`, no cursor) e **Log (escolher)** (igual ao toque, mas com o seletor de data).
 
 ## Com o Natural Language Dates
 
@@ -31,7 +31,8 @@ Liga/desliga para `@` e `&`, formato da data, texto acrescentado pelo `&`, linha
 
 ## Comandos
 
-- Registrar data no Log
+- Log
+- Log (escolher)
 - Inserir data (lista do @)
 - Inserir data com *** (lista do &)
 - Inserir data pelo calendário
