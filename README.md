@@ -19,7 +19,7 @@ O gatilho é ignorado no meio de palavras (`nome@email.com`, `P&D`). O `&` tamb�
 Adicione o comando **Inserir data: Log** à barra de ferramentas do editor.
 
 - **Toque:** acrescenta a data de hoje e `***` no fim da seção `# Log`, com o cursor na linha acima da data. Se a nota não tiver a seção, ela é criada no fim.
-- **Segurar:** menu com **Inserir data** (a lista do `@`, no cursor), **Inserir data \*\*\*** (a lista do `&`, no cursor) e **Log (escolher)** (igual ao toque, mas com o seletor de data).
+- **Segurar:** menu com **Inserir data** (a lista do `@`, no cursor), **Inserir data \*\*\*** (a lista do `&`, no cursor, com uma linha vazia acima da data) e **Log (escolher)** (igual ao toque, mas com o seletor de data).
 
 ## Com o Natural Language Dates
 
@@ -27,7 +27,7 @@ Os dois convivem sem mudar nada: este plugin responde primeiro e consulta o Natu
 
 ## Ajustes
 
-Liga/desliga para `@` e `&`, formato da data, texto acrescentado pelo `&`, linha em branco antes dele, título da seção do Log e idioma das opções.
+Liga/desliga para `@` e `&`, formato da data, texto acrescentado pelo `&`, linha em branco antes dele, linha vazia acima da data, título da seção do Log e idioma das opções.
 
 ## Comandos
 

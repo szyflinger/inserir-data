@@ -6,6 +6,7 @@ const DEFAULTS = {
   format: "DD/MM/YYYY",
   suffix: "***",
   blankLine: false,
+  lineAbove: false,
   language: "en",
   logHeading: "# Log",
 };
@@ -166,8 +167,11 @@ module.exports = class InserirData extends Plugin {
     return date.format(format || this.settings.format.trim() || DEFAULTS.format);
   }
 
-  /** Troca o trecho start–end pela data e, com "&", acrescenta a linha com ***. */
-  insert(editor, date, trigger, start, end, format) {
+  /**
+   * Troca o trecho start–end pela data e, com "&", acrescenta a linha com ***.
+   * Com "above", deixa uma linha vazia acima da data e o cursor nela, como no Log.
+   */
+  insert(editor, date, trigger, start, end, format, above = this.settings.lineAbove) {
     let text = this.format(date, format);
     const suffix = this.settings.suffix.trim();
     if (trigger === "&" && suffix && !editor.inTableCell) {
@@ -178,6 +182,16 @@ module.exports = class InserirData extends Plugin {
       text += (this.settings.blankLine ? br : "") + br + suffix;
       // Texto que já estava depois do cursor desce, para não estragar o ***.
       if (editor.getLine(end.line).slice(end.ch).trim()) text += br;
+    }
+    if (trigger === "&" && above && !editor.inTableCell) {
+      const before = editor.getLine(start.line).slice(0, start.ch);
+      const quote = before.match(/^\s*(?:>\s?)*/)[0];
+      const br = "\n" + (quote.includes(">") ? quote : "");
+      // Linha vazia ou só com o marcador da lista: ela mesma vira a linha acima da data.
+      const empty = /^(?:(?:[-*+]|\d+[.)])\s+(?:\[.\]\s+)?)?$/.test(before.slice(quote.length));
+      editor.replaceRange((empty ? br : br + br) + text, start, end);
+      editor.setCursor(empty ? start : { line: start.line + 1, ch: br.length - 1 });
+      return;
     }
     editor.replaceRange(text, start, end);
     const lines = text.split("\n");
@@ -464,7 +478,9 @@ class DateSuggest extends EditorSuggest {
       if (this.isOpen) return;
       this.manual = null;
       if (++tries < 10) window.setTimeout(open, 60);
-      else this.dates.pickDate(editor, start, (date) => this.dates.insert(editor, date, trigger, start, start));
+      else this.dates.pickDate(editor, start, (date) =>
+          this.dates.insert(editor, date, trigger, start, start, undefined, true)
+        );
     };
     window.setTimeout(open, 0);
   }
@@ -517,7 +533,7 @@ class DateSuggest extends EditorSuggest {
       // A nota pode ter mudado com o calendário aberto: só troca se o gatilho ainda estiver lá.
       const intact = editor.getRange(start, end) === (manual ? query.slice(1) : query);
       const at = editor.getCursor();
-      this.dates.insert(editor, d, query[0], intact ? start : at, intact ? end : at, format);
+      this.dates.insert(editor, d, query[0], intact ? start : at, intact ? end : at, format, manual ? true : undefined);
     };
     if (date) insert(date);
     else this.dates.pickDate(editor, start, insert);
@@ -553,6 +569,9 @@ class Ajustes extends PluginSettingTab {
       t.setValue(settings.blankLine).onChange(save("blankLine"))
     );
 
+    add("Linha acima da data com &", "Ao digitar &, deixa uma linha vazia acima da data, com o cursor nela. No botão da barra é sempre assim.").addToggle((t) =>
+      t.setValue(settings.lineAbove).onChange(save("lineAbove"))
+    );
     add("Seção do Log", "Título onde o botão registra a data. Se a nota não tiver, é criado no fim.").addText((t) =>
       t.setPlaceholder(DEFAULTS.logHeading).setValue(settings.logHeading).onChange(save("logHeading"))
     );
